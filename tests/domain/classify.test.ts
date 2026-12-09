@@ -1137,3 +1137,52 @@ describe("英語だけの label / placeholder は語で読む", () => {
     ],
   ]);
 });
+
+describe("ids that a component library generates", () => {
+  it("does not read a running number on the id as the part of a split field", () => {
+    // Vuetify は input-v-1、input-v-2… と振る。name と合わせて「名前の 1 つ目」＝姓にしない。
+    expect(one({ name: "name", id: "input-v-1", label: "お名前" })).toBe("name_full");
+    expect(one({ name: "tel", id: "input-v-3", label: "電話番号" })).toBe("tel");
+    expect(one({ name: "zip", id: "mui-2", label: "郵便番号" })).toBe("postal");
+  });
+
+  it("still reads the number when the id itself names the field", () => {
+    expect(one({ id: "zip1" })).toBe("postal_1");
+    expect(one({ id: "tel_3" })).toBe("tel_3");
+    expect(one({ name: "zip2", id: "field" })).toBe("postal_2");
+  });
+
+  it("throws away the ids of React's useId, whose letters would read as month or day", () => {
+    // Headless UI の id は headlessui-listbox-button-_r_m_。この m を「月」と読むと、
+    // 年の select が月になり、年月日の並びが崩れる。
+    const range = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, i) => ({
+        value: String(from + i),
+        text: String(from + i),
+      }));
+    const birth = (ids: string[]): FieldKind[] => {
+      const options = [range(1950, 2010), range(1, 12), range(1, 31)];
+      const fields = ["生年", "月", "日"].map((label, i) =>
+        fieldInfo({ index: i, tag: "select", id: ids[i], label, options: options[i] }),
+      );
+      return classify(fields);
+    };
+    const plain = birth(["", "", ""]);
+    for (const [a, b, c] of [
+      ["_r_m_", "_r_o_", "_r_q_"],
+      ["_r_d_", "_r_m_", "_r_y_"],
+      [":rm:", ":ro:", ":rq:"],
+      [":Rd:", ":Rm:", ":Ry:"],
+      ["«rm»", "«ro»", "«rq»"],
+    ]) {
+      const ids = [`headlessui-listbox-button-${a}`, `radix-${b}`, c];
+      expect([ids, birth(ids)]).toEqual([ids, plain]);
+    }
+    expect(plain.every((k) => k.startsWith("birth"))).toBe(true);
+  });
+
+  it("keeps the words around a generated id", () => {
+    expect(one({ id: "email-_r_3_" })).toBe("email");
+    expect(one({ id: "_r_1_-form-item", name: "tel" })).toBe("tel");
+  });
+});

@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<title>部品ライブラリ風のフォーム</title>
+<style>
+  body { font: 14px sans-serif; max-width: 640px; margin: 2em auto; }
+  h2 { font-size: 15px; margin: 1.6em 0 .4em; border-bottom: 1px solid #ccc; }
+  .q { display: block; margin: .8em 0 .2em; }
+  #app { position: relative; }
+  [role=radio], [role=checkbox], .toggle i {
+    display: inline-block; width: 16px; height: 16px; border: 1px solid #333;
+    vertical-align: middle; margin-right: 4px; background: #fff; cursor: pointer;
+  }
+  [role=radio], .toggle input[type=radio] + i { border-radius: 50%; }
+  [aria-checked=true], .toggle input:checked + i { background: #06c; }
+  .opt { display: inline-block; margin-right: 12px; }
+  /* 素の input は透明にして、絵（i）の上に被せる。MUI や Vuetify と同じ作り。 */
+  .toggle { position: relative; display: inline-block; margin-right: 12px; }
+  .toggle input { position: absolute; left: 0; top: 0; width: 18px; height: 18px; margin: 0; opacity: 0; }
+  [data-list] {
+    display: inline-block; min-width: 200px; padding: .3em .6em; border: 1px solid #999;
+    background: #fff; text-align: left; font: inherit; cursor: pointer;
+  }
+  [role=listbox] {
+    position: absolute; z-index: 10; margin: 0; padding: 0; list-style: none; min-width: 200px;
+    max-height: 240px; overflow: auto; background: #fff; border: 1px solid #999;
+  }
+  [role=option] { padding: .3em .6em; cursor: pointer; }
+  [role=option]:hover, [role=option][aria-selected=true] { background: #def; }
+  pre { background: #f4f4f4; padding: .8em; white-space: pre-wrap; }
+</style>
+<!--
+  部品ライブラリ（MUI、Vuetify、Radix、Headless UI）や Google フォームと同じ作りの欄。
+  1.1.0 の手動確認用。ライブラリは読み込まず、同じ DOM と同じ動きを素の JS で真似ている。
+
+  どの欄も、値を持つのは下の script の state で、DOM はそれを映すだけ（React の制御コンポーネントと同じ）。
+  state が変わるのは、人が押したときと同じイベントが来たときだけ。`change` を投げるだけでは変わらない。
+  ページ下の state に入った値が出ていれば、アプリまで届いている。
+-->
+<div id="app">
+<form>
+  <h2>テキスト</h2>
+  <label class="q" for="name">お名前</label>
+  <input id="name" name="name">
+
+  <h2>role=radio（Google フォーム、Radix、Headless UI）</h2>
+  <div class="q" id="q-gender">性別</div>
+  <div role="radiogroup" aria-labelledby="q-gender" data-field="gender">
+    <label class="opt" for="g-m"><div id="g-m" role="radio" aria-checked="false" aria-label="男性" data-value="男性" tabindex="0"></div><span>男性</span></label>
+    <label class="opt" for="g-f"><div id="g-f" role="radio" aria-checked="false" aria-label="女性" data-value="女性" tabindex="-1"></div><span>女性</span></label>
+    <label class="opt" for="g-o"><div id="g-o" role="radio" aria-checked="false" aria-label="その他" data-value="その他" tabindex="-1"></div><span>その他</span></label>
+  </div>
+
+  <h2>部品の select</h2>
+  <!-- button。click で開く（Element Plus と同じ）。選択肢に data-value が無く、値は隠し input（Headless UI と同じ）。 -->
+  <div class="q" id="l-pref">都道府県</div>
+  <button type="button" id="pref" data-list="pref" data-open="click" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="l-pref pref">選択してください</button>
+  <span hidden><input type="hidden" name="pref" value=""></span>
+
+  <label class="q" for="city">市区町村</label>
+  <input id="city" name="city">
+
+  <!-- MUI 風。div、mousedown で開く、選択肢に data-value、隣に隠した input。 -->
+  <div class="q" id="l-year">生年月日</div>
+  <div id="year" data-list="year" data-open="mousedown" role="combobox" tabindex="0" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="l-year"><span aria-hidden="true">&#8203;</span></div><input aria-hidden="true" tabindex="-1" name="birth_year" value="" style="position:absolute;opacity:0;pointer-events:none;width:1px"> 年
+  <div id="month" data-list="month" data-open="mousedown" role="combobox" tabindex="0" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="l-year"><span aria-hidden="true">&#8203;</span></div><input aria-hidden="true" tabindex="-1" name="birth_month" value="" style="position:absolute;opacity:0;pointer-events:none;width:1px"> 月
+  <div id="day" data-list="day" data-open="mousedown" role="combobox" tabindex="0" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="l-year"><span aria-hidden="true">&#8203;</span></div><input aria-hidden="true" tabindex="-1" name="birth_day" value="" style="position:absolute;opacity:0;pointer-events:none;width:1px"> 日
+
+  <!-- Radix 風。button、pointerdown で開く、pointerup で選ぶ、開いた直後の最初の pointerup は捨てる。隣に隠した select。 -->
+  <label class="q" for="job">ご職業</label>
+  <button type="button" id="job" data-list="job" data-open="pointerdown" role="combobox" aria-expanded="false" aria-autocomplete="none" data-placeholder=""><span>選択してください</span><span aria-hidden="true"> ▾</span></button><select aria-hidden="true" tabindex="-1" name="job" style="position:absolute;opacity:0;pointer-events:none;width:1px">
+    <option value=""></option>
+    <option value="employee">会社員</option>
+    <option value="public">公務員</option>
+    <option value="self">自営業</option>
+    <option value="student">学生</option>
+    <option value="other">その他</option>
+  </select>
+
+  <h2>透明な素の input（MUI、Vuetify、Ant Design、Element Plus）</h2>
+  <div class="q" id="q-contact">ご希望の連絡方法</div>
+  <div role="radiogroup" aria-labelledby="q-contact">
+    <label class="toggle"><input type="radio" name="contact" value="mail"><i></i>メール</label>
+    <label class="toggle"><input type="radio" name="contact" value="tel"><i></i>電話</label>
+  </div>
+
+  <h2>role=checkbox と、透明な checkbox</h2>
+  <p>
+    <span id="agree" role="checkbox" aria-checked="false" aria-labelledby="l-agree" tabindex="0"></span>
+    <span id="l-agree">利用規約に同意する</span>
+  </p>
+  <p><label class="toggle"><input type="checkbox" name="privacy"><i></i>個人情報の取り扱いに同意する</label></p>
+  <p><label class="toggle"><input type="checkbox" name="news"><i></i>メールマガジンを受け取る</label></p>
+</form>
+
+<h2>state</h2>
+<pre id="state"></pre>
+</div>
+
+<script>
+(() => {
+  const app = document.getElementById("app");
+  const state = { gender: "", pref: "", year: "", month: "", day: "", job: "", contact: "", agree: false, privacy: false, news: false };
+
+  const PREFS = ["北海道","青森県","岩手県","宮城県","秋田県","山形県","福島県","茨城県","栃木県","群馬県","埼玉県","千葉県","東京都","神奈川県","新潟県","富山県","石川県","福井県","山梨県","長野県","岐阜県","静岡県","愛知県","三重県","滋賀県","京都府","大阪府","兵庫県","奈良県","和歌山県","鳥取県","島根県","岡山県","広島県","山口県","徳島県","香川県","愛媛県","高知県","福岡県","佐賀県","長崎県","熊本県","大分県","宮崎県","鹿児島県","沖縄県"];
+  const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => String(from + i));
+  const same = (xs) => xs.map((x) => [x, x]);
+  /** 選択肢。[value, 表示] の組。 */
+  const LISTS = {
+    pref: PREFS.map((p, i) => [String(i + 1).padStart(2, "0"), p]),
+    year: same(range(1950, 2010)),
+    month: same(range(1, 12)),
+    day: same(range(1, 31)),
+    job: [["employee", "会社員"], ["public", "公務員"], ["self", "自営業"], ["student", "学生"], ["other", "その他"]],
+  };
+
+  /** 開いている select。同時に開くのは 1 つだけ。 */
+  let opened = null;
+
+  /** state を DOM に映す。DOM を直接いじっても、次にここを通れば state の値に戻る。 */
+  const render = () => {
+    for (const r of app.querySelectorAll("[role=radiogroup][data-field] [role=radio]")) {
+      r.setAttribute("aria-checked", String(state.gender === r.dataset.value));
+    }
+    app.querySelector("#agree").setAttribute("aria-checked", String(state.agree));
+    for (const el of app.querySelectorAll(".toggle input")) {
+      el.checked = el.type === "radio" ? state[el.name] === el.value : state[el.name];
+    }
+    for (const trigger of app.querySelectorAll("[data-list]")) {
+      const key = trigger.dataset.list;
+      const hit = LISTS[key].find(([value]) => value === state[key]);
+      const text = trigger.querySelector("span:not([aria-hidden])") ?? trigger.querySelector("span") ?? trigger;
+      if (trigger.dataset.open === "mousedown") {
+        // MUI 風: 空のときは幅 0 の空白だけ。
+        trigger.innerHTML = hit ? "" : '<span aria-hidden="true">&#8203;</span>';
+        trigger.append(hit ? hit[1] : "");
+      } else {
+        text.textContent = hit ? hit[1] : "選択してください";
+      }
+      trigger.toggleAttribute("data-placeholder", trigger.dataset.open === "pointerdown" && !hit);
+      const carrier = trigger.nextElementSibling?.matches("input, select")
+        ? trigger.nextElementSibling
+        : trigger.nextElementSibling?.querySelector("input");
+      if (carrier) {
+        carrier.value = state[key];
+      }
+    }
+    app.querySelector("#state").textContent = JSON.stringify(state, null, 1);
+  };
+
+  const close = () => {
+    if (!opened) {
+      return;
+    }
+    opened.list.remove();
+    opened.trigger.setAttribute("aria-expanded", "false");
+    opened.trigger.removeAttribute("aria-controls");
+    opened = null;
+  };
+
+  const open = (trigger) => {
+    close();
+    const key = trigger.dataset.list;
+    const list = document.createElement("ul");
+    list.setAttribute("role", "listbox");
+    list.id = `${key}-list`;
+    for (const [value, text] of LISTS[key]) {
+      const li = document.createElement("li");
+      li.setAttribute("role", "option");
+      if (trigger.dataset.open === "pointerdown") {
+        li.dataset.state = state[key] === value ? "checked" : "unchecked";
+      } else {
+        li.setAttribute("aria-selected", String(state[key] === value));
+      }
+      if (trigger.dataset.open === "mousedown") {
+        li.dataset.value = value;
+      }
+      li.textContent = text;
+      list.append(li);
+    }
+    list.style.left = `${trigger.offsetLeft}px`;
+    list.style.top = `${trigger.offsetTop + trigger.offsetHeight}px`;
+    app.append(list);
+    trigger.setAttribute("aria-expanded", "true");
+    trigger.setAttribute("aria-controls", list.id);
+    opened = { trigger, list, swallow: false };
+    if (trigger.dataset.open === "pointerdown") {
+      // Radix は、開いたあとで「最初の pointerup を捨てる」見張りを付ける。
+      // 引き金を押した指が、そのまま下の選択肢の上で離れても選ばないため。
+      const mine = opened;
+      queueMicrotask(() => {
+        mine.swallow = true;
+      });
+    }
+  };
+
+  const choose = (li) => {
+    const key = opened.trigger.dataset.list;
+    const hit = LISTS[key].find(([, text]) => text === li.textContent);
+    state[key] = hit[0];
+    close();
+    render();
+  };
+
+  const optionOf = (e) => (opened && e.target instanceof Element ? e.target.closest("[role=option]") : null);
+
+  for (const type of ["pointerdown", "mousedown", "click"]) {
+    app.addEventListener(type, (e) => {
+      const trigger = e.target instanceof Element ? e.target.closest("[data-list]") : null;
+      if (trigger && trigger.dataset.open === type) {
+        if (opened?.trigger === trigger) {
+          close();
+        } else {
+          open(trigger);
+        }
+      }
+    });
+  }
+
+  app.addEventListener("pointerup", (e) => {
+    if (!opened) {
+      return;
+    }
+    if (opened.swallow) {
+      opened.swallow = false;
+      return;
+    }
+    const li = optionOf(e);
+    if (li && opened.trigger.dataset.open === "pointerdown") {
+      choose(li);
+    }
+  }, true);
+
+  app.addEventListener("click", (e) => {
+    const t = e.target instanceof Element ? e.target : null;
+    if (!t) {
+      return;
+    }
+    const li = optionOf(e);
+    if (li && opened.trigger.dataset.open !== "pointerdown") {
+      choose(li);
+      return;
+    }
+    const radio = t.closest("[role=radio]") ?? t.closest("label.opt")?.querySelector("[role=radio]");
+    if (radio) {
+      state.gender = radio.dataset.value;
+    }
+    if (t.closest("#agree, #l-agree")) {
+      state.agree = !state.agree;
+    }
+    // React と同じく、素の checkbox / radio の変化は click でしか拾わない。
+    if (t.matches(".toggle input")) {
+      state[t.name] = t.type === "radio" ? t.value : t.checked;
+    }
+    render();
+  });
+
+  // change は state を変えない。DOM だけ変えたものは、ここで state の値に戻される。
+  app.addEventListener("change", () => {
+    render();
+  });
+
+  app.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      close();
+    }
+  });
+
+  render();
+})();
+</script>

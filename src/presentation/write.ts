@@ -1,6 +1,7 @@
-import { ADDRESS_KINDS, type FieldKind } from "../domain/field";
+import { ADDRESS_KINDS, type FieldKind, type FieldOption } from "../domain/field";
 import type { Plan } from "../domain/plan";
-import { type Collected, type FormElement, hasValue } from "./collect";
+import { type Collected, type FormElement, hasValue, isOn } from "./collect";
+import { pickOption, press, sleep, type Wait } from "./widget";
 
 /**
  * 値の書き込みとイベント発火。spec §3 の 7・7b。
@@ -21,12 +22,24 @@ const POSTAL: ReadonlySet<FieldKind> = new Set(["postal", "postal_1", "postal_2"
 const APPENDABLE: ReadonlySet<FieldKind> = new Set(["town", "address_full", "city"]);
 
 /**
- * 指定した時間だけ待つ。
+ * 部品の select で、開いて読んだ選択肢から選ぶ value を決める。
  *
- * @param ms 待つ時間（ミリ秒）
- * @returns 時間が経つと解決する Promise
+ * 選択肢は開くまで分からないので、計画は書く側から聞き直される。content.ts が、
+ * その欄の選択肢を足して計画を立て直し、値を返す。
+ *
+ * 既に選ばれている欄でも呼ばれる。選び直さないなら返した値は使われないが、
+ * 何が選ばれていたかを知る機会になる。
+ *
+ * @param index 欄の位置
+ * @param options 開いて読んだ選択肢
+ * @param current 今選ばれている value。選ばれていなければ `null`
+ * @returns 選ぶ value。選ばないなら `null`
  */
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+export type Resolve = (
+  index: number,
+  options: FieldOption[],
+  current: string | null,
+) => string | null;
 
 /**
  * 計画どおりに書く。
@@ -42,7 +55,7 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 export async function writePlan(
   collected: readonly Collected[],
   plan: Plan,
-  wait: (ms: number) => Promise<void> = sleep,
+  wait: Wait = sleep,
 ): Promise<number> {
   let count = 0;
   const pending = plan.entries.filter((e) => e.value !== null);
@@ -68,6 +81,44 @@ export async function writePlan(
 
   for (const e of plan.entries) {
     if (APPENDABLE.has(e.kind) && appendBlock(collected[e.index], plan.appendix)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * 部品の select（MUI、Vuetify、Radix など）を、開いて選ぶ。
+ *
+ * {@link writePlan} とは別になっている。値を入れる口が無く、1 つずつ開いて、出てきた
+ * 選択肢を読み、押して閉じるまで待つ必要があるため。{@link writePlan} はこの欄を飛ばす。
+ *
+ * 先にこちらを済ませる。選択肢が分かると欄種の判定が良くなり（label の無い select も、
+ * 選択肢が都道府県なら都道府県）、ほかの欄の計画もそれに合わせて立て直せる。
+ *
+ * @param collected collect が集めた欄
+ * @param indexes 開く欄の位置。どれを開くかは呼ぶ側が決める
+ * @param resolve 選択肢から、選ぶ value を決める
+ * @param overwrite 既に選ばれていても選び直すか
+ * @param wait 待ち方の差し替え。テストからは即座に解決するものを渡す
+ * @returns 選べた欄の数
+ */
+export async function writeSelects(
+  collected: readonly Collected[],
+  indexes: readonly number[],
+  resolve: Resolve,
+  overwrite = false,
+  wait: Wait = sleep,
+): Promise<number> {
+  let count = 0;
+  for (const i of indexes) {
+    const c = collected[i];
+    if (c.widget !== "select") {
+      continue;
+    }
+    if (
+      await pickOption(c.el, (options, current) => resolve(i, options, current), overwrite, wait)
+    ) {
       count += 1;
     }
   }
@@ -125,6 +176,9 @@ export function writeAddress(collected: readonly Collected[], plan: Plan): numbe
  * @returns 書いたら `true`
  */
 function write(c: Collected, value: string, overwrite = false): boolean {
+  if (c.widget) {
+    return writeWidget(c, value, overwrite);
+  }
   if (c.radios) {
     if (!overwrite && c.radios.some((r) => r.checked)) {
       return false;
@@ -152,6 +206,47 @@ function write(c: Collected, value: string, overwrite = false): boolean {
 }
 
 /**
+ * ARIA の部品 1 つに書く。`role=radio` と `role=checkbox` は押して入れる。
+ *
+ * 素の input と違って `checked` が無いので、押すしかない。既に ON のものは押さない
+ * （checkbox は OFF に戻ってしまう）。
+ *
+ * select はここでは書かない。開いて選ぶまでに待ちが要るので {@link writeSelects} が扱う。
+ *
+ * @param c 書く欄
+ * @param value 書く値
+ * @param overwrite 既にある値の上に書くか
+ * @returns 書いたら `true`
+ */
+function writeWidget(
+  c: Extract<Collected, { widget: string }>,
+  value: string,
+  overwrite: boolean,
+): boolean {
+  if (c.widget === "radio") {
+    if (!overwrite && c.items.some(isOn)) {
+      return false;
+    }
+    const at = c.info.options.findIndex((o) => o.value === value);
+    if (at < 0) {
+      return false;
+    }
+    if (!isOn(c.items[at])) {
+      press(c.items[at]);
+    }
+    return true;
+  }
+  if (c.widget === "checkbox") {
+    if (isOn(c.el)) {
+      return overwrite;
+    }
+    press(c.el);
+    return true;
+  }
+  return false;
+}
+
+/**
  * 補完が町域までしか入れなかった住所欄に、番地を足す（spec §3 の 7b）。
  *
  * 「値がある欄は飛ばす」の唯一の例外。値が Person の町域で終わっていて、数字を
@@ -162,10 +257,10 @@ function write(c: Collected, value: string, overwrite = false): boolean {
  * @returns 足したら `true`
  */
 function appendBlock(c: Collected, appendix: Plan["appendix"]): boolean {
-  const el = c.el;
-  if (el instanceof HTMLSelectElement || c.radios) {
+  if (c.widget || c.radios || c.el instanceof HTMLSelectElement) {
     return false;
   }
+  const el = c.el;
   const current = el.value;
   if (current === "" || !current.endsWith(appendix.endsWith) || /\d/.test(current)) {
     return false;
@@ -233,12 +328,28 @@ export function selectOption(el: HTMLSelectElement, value: string): boolean {
 /**
  * checkbox / radio を ON にする。
  *
- * `click()` ではなく `checked = true` にする。click はページの click ハンドラまで
- * 動かしてしまい、規約のリンクを開くような副作用が起きる。
+ * `click()` で入れる。React は checkbox と radio の変化を `click` イベントでしか拾わない
+ * （`change` を投げても state は変わらず、次の描画で元に戻される）。click なら、素の
+ * フォームでもブラウザが `input` と `change` を出すので、どちらにも通じる。
+ *
+ * 押すのは input そのもので、label ではない。label の中の規約へのリンクは開かない。
+ * ページが input に付けた click ハンドラは動くが、それは人が押したときと同じ動き。
+ *
+ * ページが click を取り消したときは ON にならない。そのときだけ、値を直接入れて
+ * `input` `change` を投げる。
  *
  * @param el checkbox か radio
  */
 export function check(el: HTMLInputElement): void {
+  // 既に ON の checkbox を押すと OFF になる。
+  if (el.checked) {
+    return;
+  }
+  el.click();
+  if (el.checked) {
+    el.dispatchEvent(new FocusEvent("blur"));
+    return;
+  }
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked")?.set;
   if (setter) {
     setter.call(el, true);

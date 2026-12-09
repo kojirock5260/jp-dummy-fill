@@ -37,9 +37,50 @@
 ## 分かった制限
 
 - **別ドメインの iframe の中には届かない**。Salesforce のように埋め込みフォームがそうなっている。`executeScript` を `allFrames: true` にすれば注入はできるが、seed の管理と返事の集約が要る。今は未対応
-- **readonly の input で作られたドロップダウン**（Vuetify / MUI の select）には書けない。readonly は触らない欄として落としている。開いて選ぶ操作が要る
-- **`div[role=radio]` / `div[role=checkbox]`**（Google フォーム）は input ではないので集めない
+- ~~readonly の input で作られたドロップダウン（Vuetify / MUI の select）には書けない~~ → 1.1.0 で対応。下の「部品ライブラリ」
+- ~~`div[role=radio]` / `div[role=checkbox]`（Google フォーム）は input ではないので集めない~~ → 1.1.0 で対応
+- **Google フォームのプルダウン**は未対応。選択肢が引き金の中に並ぶ作りで、ほかの部品と開き方が違う
+- **文字を打って絞り込む combobox**（オートコンプリート）は、テキスト欄として文字を入れるだけで、候補は選ばない
 - **郵便番号→住所の補完は `keyup` で動くものが多い**（yubinbango、ajaxzip3）。この拡張はキーイベントを投げないので補完は動かず、住所は自分で埋める。結果は同じ実在の組になる
+
+## 部品ライブラリ（2026-12-09、1.1.0）
+
+素の `<select>` や `<input type=radio>` を使わないフォームに入れるため、6 つのライブラリで同じフォーム
+（名前、性別、都道府県、生年月日、職業、同意）を作り、実物の DOM と、どのイベントで動くかを見た。
+
+| ライブラリ | select の引き金 | 開くイベント | 選択肢 | 値の在り処 | radio / checkbox |
+|---|---|---|---|---|---|
+| MUI 9.6 | `div[role=combobox][aria-haspopup=listbox]` | `mousedown` | `li[role=option][data-value]` | 隣の `input[aria-hidden][name]` | 透明な素の input |
+| Vuetify 4.4 | `input[role=combobox][inputmode=none]`（外側の `div.v-field` も同じ role） | `mousedown` | `div[role=option][aria-setsize]`。**仮想リスト**（開いた瞬間は 61 行中 48 行、スクロール後は窓の近くの 10 行前後） | input の value（表示の文字） | 透明な素の input |
+| Radix | `button[role=combobox]` | `pointerdown` | `div[role=option][data-state]`。`pointerup` で選ぶ | 隣の `select[aria-hidden][name]`（全選択肢入り） | `button[role=radio]` `button[role=checkbox]` |
+| Headless UI 2.2 | `button[aria-haspopup=listbox]` | `pointerdown` | `div[role=option]` | ボタンの文字 | `span[role=radio]` `span[role=checkbox]` |
+| Element Plus 2.14 | `input[role=combobox][readonly]` | `click` | `li[role=option]`。閉じても DOM に残る | 閉じていると読めない | 透明な素の input |
+| Ant Design 6.7 | `input[role=combobox][readonly]` | `mousedown` | `[role=listbox]` は読み上げ用の写しで、押せる行は `.ant-select-item-option`。**仮想リスト**（10 行） | 閉じていると読めない | 透明な素の input |
+
+ここから分かって、直したこと：
+
+- **React は checkbox / radio の変化を `click` でしか拾わない**。1.0.0 の `checked = true` + `change` は
+  素の React でも state に届いていなかった。input を `click()` する形に変えた
+- **素の radio / checkbox を透明にして絵を別に描く**ライブラリが多い。1.0.0 は honeypot として全部飛ばしていた
+- **開くイベントが 3 通り**ある（`pointerdown` / `mousedown` / `click`）。押すときは全部投げる
+- **Radix は開いた直後の最初の `pointerup` を捨てる**（引き金を押した指がそのまま選択肢の上で離れても
+  選ばないため）。効かなければ 1 回だけ押し直す
+- **仮想リストは見えている行しか DOM に無い**。スクロールして集める。描き直しは scroll のあとで
+  遅れて来るので、行が変わるのを待つ。選ぶ行は、並び順から位置を計算して出す。「その行を見た位置」を
+  覚えて戻る方法は、Vuetify が開いた瞬間だけ行を多めに描くので使えない
+- **開いた直後、部品は選ばれている行までスクロールし直す**（Vuetify は次の描画フレーム）。その前に
+  読み始めると位置を戻されるので、行の並びとスクロール位置が落ち着くまで待つ
+- **連番や `useId` の id が判定を狂わせる**。`input-v-1` の 1 が「名前の 1 つ目＝姓」に、
+  `headlessui-…-_r_m_` の `m` が「月」に読まれていた
+- Ant Design は補完を止めるために `autocomplete="new-password"` を、5 系は `type="search"` を引き金に付ける。
+  パスワード欄やサイト内検索と間違えないようにした
+
+Google フォームは、公開されているフォームで radio の DOM を見た：
+`div[role=radiogroup][aria-labelledby]` > `label[for]` > `div[role=radio][aria-label][data-value][aria-checked]`。
+「その他」は `data-value="__other_option__"`。checkbox は同じ作りと見て対応したが、実物では確かめていない。
+
+試験用のフォームは `tests/fixtures/jp-form-widgets.html`。ライブラリを読み込まず、同じ DOM と同じ動きを
+素の JS で真似ている（値は script の state にあり、`change` を投げるだけでは変わらない）。
 
 ## 次に見たいもの
 

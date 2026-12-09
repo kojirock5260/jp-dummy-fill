@@ -7,8 +7,9 @@ import { guess, homePrefecture, kindsOf, makePlan, planOne, type Variant } from 
 import type { Message, Reply, Report } from "./domain/protocol";
 import { seedAt } from "./domain/seed";
 import { type Collected, collect } from "./presentation/collect";
+import { fillPage, withOptions } from "./presentation/page";
 import { openPalette } from "./presentation/palette";
-import { writeAddress, writeOne, writePlan } from "./presentation/write";
+import { writeAddress, writeOne, writeSelects } from "./presentation/write";
 
 /**
  * ページに注入されるスクリプト。
@@ -87,13 +88,20 @@ function variant(): Variant {
  *
  * @returns 値を書いた欄の数
  */
-async function fill(): Promise<number> {
-  const collected = collect(document);
-  const plan = makePlan(
-    collected.map((c) => c.info),
-    variant(),
-  );
-  return writePlan(collected, plan);
+function fill(): Promise<number> {
+  return fillPage(collect(document), variant());
+}
+
+/**
+ * パレットから始めた非同期の処理の失敗を console に出す。
+ *
+ * パレットは選んだ時点で閉じていて、返事を待つ相手がいない。黙って落ちると何が起きたか
+ * 分からないので、せめて残す。
+ *
+ * @param e 投げられたもの
+ */
+function logError(e: unknown): void {
+  console.error("[jp-dummy-fill]", e);
 }
 
 /**
@@ -108,8 +116,15 @@ function report(report: Report): void {
   void chrome.runtime.sendMessage(report).catch(() => {});
 }
 
+/** 欄として集める要素。素の欄と、ARIA の role で作られた部品。collect.ts の `FIELDS` と同じ。 */
+const CONTROL =
+  'input, select, textarea, [role="radio"], [role="checkbox"], [role="combobox"], [aria-haspopup="listbox"]';
+
 /**
  * 要素が指す入力欄。label の上なら、その label が指す欄。
+ *
+ * 部品は、絵の部分（div や span）を押されることが多いので、祖先も見る。label の `for` が
+ * div を指しているとき（Google フォーム）は `control` では引けないので、id で引く。
  *
  * @param el 要素
  * @returns 入力欄。無ければ `null`
@@ -118,10 +133,19 @@ function controlOf(el: Element | null): Element | null {
   if (!el) {
     return null;
   }
-  if (el.matches("input, select, textarea")) {
-    return el;
+  const own = el.closest(CONTROL);
+  if (own) {
+    return own;
   }
-  return el.closest("label")?.control ?? null;
+  const label = el.closest("label");
+  if (!label) {
+    return null;
+  }
+  return (
+    label.control ??
+    (label.htmlFor !== "" ? document.getElementById(label.htmlFor) : null) ??
+    label.querySelector(CONTROL)
+  );
 }
 
 /**
@@ -145,14 +169,21 @@ function targetField(via: "menu" | "key"): Element | null {
 /**
  * 集めた欄の中で、その要素の位置。radio はグループの中のどれでもよい。
  *
+ * 部品は入れ子になっていることがある（Vuetify は `role=combobox` の div の中に、同じ role の
+ * input を持つ。集めるのは内側）。ぴったり合うものが無ければ、対象の中にある欄を探す。
+ *
  * @param collected 集めた欄
  * @param target 探す要素
  * @returns 位置。無ければ -1
  */
 function indexOf(collected: readonly Collected[], target: Element): number {
-  return collected.findIndex(
-    (c) => c.el === target || (c.radios?.includes(target as HTMLInputElement) ?? false),
+  const exact = collected.findIndex(
+    (c) =>
+      c.el === target ||
+      (c.radios?.includes(target as HTMLInputElement) ?? false) ||
+      (c.items?.includes(target as HTMLElement) ?? false),
   );
+  return exact >= 0 ? exact : collected.findIndex((c) => target.contains(c.el));
 }
 
 /**
@@ -165,7 +196,7 @@ function indexOf(collected: readonly Collected[], target: Element): number {
  * @param target 書く欄
  * @param kind 人が選んだ欄種
  */
-function applyKind(target: Element, kind: FieldKind): void {
+async function applyKind(target: Element, kind: FieldKind): Promise<void> {
   const collected = collect(document);
   const at = indexOf(collected, target);
   if (at < 0) {
@@ -182,7 +213,18 @@ function applyKind(target: Element, kind: FieldKind): void {
     placeholder: f.placeholder,
     autocomplete: f.autocomplete,
   });
-  const filled = value !== null && writeOne(collected[at], value) ? 1 : 0;
+  // 部品の select は、開いて選択肢を読んでから値が決まる。
+  const filled =
+    collected[at].widget === "select"
+      ? await writeSelects(
+          collected,
+          [at],
+          withOptions(fields, (fs, i) => planOne(fs, i, kind, variant()).value),
+          true,
+        )
+      : value !== null && writeOne(collected[at], value)
+        ? 1
+        : 0;
   report({ type: "report", filled });
 }
 
@@ -247,7 +289,7 @@ function pick(via: "menu" | "key"): Reply {
     },
     onPick: (id) => {
       if (isMenuKind(id)) {
-        applyKind(target, id);
+        applyKind(target, id).catch(logError);
       }
     },
   });
@@ -286,7 +328,7 @@ function choosePlace(): Reply {
     placeholder: message("placePlaceholder"),
     guess: "",
     onPick: (id) => {
-      moveTo(id);
+      moveTo(id).catch(logError);
     },
   });
   return { ok: true, opened: true };
@@ -303,23 +345,41 @@ function choosePlace(): Reply {
  *
  * @param id 選んだ場所の郵便番号。{@link HOME} なら元の住所
  */
-function moveTo(id: string): void {
+async function moveTo(id: string): Promise<void> {
   const collected = collect(document);
   const fields = collected.map((c) => c.info);
+  const from = variant();
+  const leaving = id !== HOME && state.place.kind === "center";
   let v: Variant;
   if (id === HOME) {
     v = { seed: state.seed, place: { kind: "center" }, pref: state.home };
     state.place = { kind: "center" };
     state.home = undefined;
   } else {
-    if (state.place.kind === "center") {
-      state.home = homePrefecture(fields, variant());
+    if (leaving) {
+      state.home = homePrefecture(fields, from);
     }
     state.place = { kind: "at", zip: id };
     v = variant();
   }
-  const filled = writeAddress(collected, makePlan(fields, v));
-  report({ type: "report", filled });
+  const plan = makePlan(fields, v);
+  // 都道府県が部品の select なら、開いて選び直す。
+  const selects = collected.flatMap((c, i) =>
+    c.widget === "select" && c.info.visible && ADDRESS_KINDS.has(plan.entries[i].kind) ? [i] : [],
+  );
+  const picked = await writeSelects(
+    collected,
+    selects,
+    withOptions(fields, (f, i) => {
+      if (leaving) {
+        // 開いて初めて、選ばれていた県が読める部品がある。控えを取り直す。
+        state.home = homePrefecture(f, from);
+      }
+      return makePlan(f, v).entries[i].value;
+    }),
+    true,
+  );
+  report({ type: "report", filled: picked + writeAddress(collected, makePlan(fields, v)) });
 }
 
 const handle: Listener = (message, _sender, sendResponse) => {

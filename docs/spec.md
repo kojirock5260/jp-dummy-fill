@@ -64,12 +64,13 @@ seed はページ内（注入スクリプトの変数）に持つ。リロード
   入口 → isFillable(url) で弾く → executeScript(content.js) → sendMessage({type:"fill", mode, seed?})
 
 [content.js]
-  1. collect     : ページの input / select / textarea を集め、FieldInfo に正規化      presentation
+  1. collect     : ページの input / select / textarea と ARIA の部品を集め、FieldInfo に正規化  presentation
   2. classify    : FieldInfo → FieldKind（docs/field-rules.md §1〜§2）             domain
   3. group       : 分割欄をまとめる（§3）                                            domain
   4. constrain   : 既に選ばれている都道府県があれば Person 生成の制約にする          domain
   5. generate    : seed と制約から Person を作る（§4）                               domain
   6. render      : 欄種 × Person → 文字種・書式を整えた値（§5）                      domain
+  6b. pick       : 部品の select を 1 つずつ開き、選択肢を読んで 4〜6 をやり直し、選ぶ   presentation
   7. write       : 郵便番号欄を先に書いて 300ms 待ち、その時点で空の欄だけ書く       presentation
   7b. append     : 補完が町域までしか入れなかった住所欄に、番地を追記する           presentation
   8. report      : 入れた欄数を Service Worker に返す
@@ -80,11 +81,45 @@ seed はページ内（注入スクリプトの変数）に持つ。リロード
 - `value` は React / Vue の制御コンポーネント対策で、プロトタイプの native setter 経由で入れる
 - 発火するイベントは `input` `change` `blur`。`keydown` `keyup` は投げない（autokana 系のふりがな自動入力を誤作動させない）
 - `select` は `value` 一致 → 表示テキスト一致 → 部分一致の順で option を探す
-- radio / checkbox は `click()` ではなく `checked = true` + `change`
+- radio / checkbox は input そのものを `click()` する。React は checkbox と radio の変化を `click` でしか拾わず、
+  `checked = true` + `change` では state が変わらない（次の描画で元に戻る）。click なら素のフォームでも
+  ブラウザが `input` `change` を出す。押すのは input で label ではないので、label の中の規約リンクは開かない。
+  既に ON のものは押さない。ページが click を取り消したときだけ、値を直接入れて `input` `change` を投げる
 - 郵便番号を先に書くのは、ページ側の郵便番号→住所補完（yubinbango, ajaxzip3）に住所を埋めさせるため。補完が入れた値と自前の値は同じ実在の組なので、どちらが勝っても同じ結果になる
 - **番地の追記**（7b）：補完ライブラリの多くは町域までしか入れず、番地はユーザーに書かせる。待ったあと、`town` / `address_full` / `city` の欄種で「値があり、その値が Person の町域で終わっていて、数字を含まない」ものには、末尾に番地を足す（建物欄が無ければ建物も）。「値がある欄は飛ばす」の唯一の例外で、追記のみ。値が町域で終わっていなければ、ユーザーが書いたものとみなして触らない
 
 触らない欄（`docs/field-rules.md` §2.9）：hidden / submit / button / file / disabled / readonly / 画面外 / csrf・token・captcha を含む name / 既に値がある欄。
+
+### ARIA の部品（1.1.0）
+
+部品ライブラリは、素の欄を使わずに div や button で欄を描く。見分けるのは ARIA の role と属性で、
+ライブラリごとのクラス名には頼らない（例外は Ant Design の選択肢の行だけ）。
+
+| 部品 | 集め方 | 書き方 |
+|---|---|---|
+| `[role=radio]`（Google フォーム、Radix、Headless UI） | `[role=radiogroup]` 単位で 1 つの radio 欄。選択肢の value は `data-value` → `value` 属性 → 文字 | 選ぶものを押す |
+| `[role=checkbox]` | checkbox 欄。ON かどうかは `aria-checked` | OFF なら押す |
+| 透明な素の radio / checkbox（MUI、Vuetify、Ant Design、Element Plus） | input は `opacity: 0` や大きさ 0 で、絵は別の要素。label が見えていれば見える欄として扱う | `click()` |
+| select（`[role=combobox]` / `[aria-haspopup=listbox]` で、文字を打てないもの） | select 欄。name と値は、直後に続く隠し input / select から読む。選択肢は開くまで空 | 6b |
+
+「押す」は `pointerdown → mousedown → pointerup → mouseup → click` を続けて投げる。開くイベントが
+ライブラリで違うため（Radix と Headless UI は `pointerdown`、MUI と Vuetify と Ant Design は `mousedown`、
+Element Plus は `click`）。
+
+**6b の流れ**（`presentation/widget.ts` の `pickOption`）：
+
+1. 引き金を押して開く。選択肢の入れ物は `aria-controls` の指す先か、押したあとに現れた `[role=listbox]`
+2. 行の並びとスクロール位置が落ち着くのを待って（部品は開いた直後に、選ばれている行まで送り直す）、
+   `[role=option]` を全部読む。仮想リスト（Vuetify、Ant Design）は見えている行しか DOM に無いので、
+   端まで送って行が増えたら、上から 1 画面ずつ送って集め直す
+3. 読んだ選択肢を FieldInfo に足して計画を立て直し、選ぶ値を決める。開くまで選択肢が分からないので、
+   書く側から domain に聞き直す形になる。選ばれていた値もここで分かる（閉じていると読めない部品がある）
+4. 既に選ばれていれば閉じて終わる。そうでなければ選択肢を押す。仮想リストで行が描かれていなければ、
+   並び順から位置を計算して送り、行が出るのを待つ。押して効かなければ、選ばれていないことを
+   確かめて 1 回だけ押し直す（Radix は開いた直後の最初の `pointerup` を誤操作として捨てる）
+5. 閉じなければ Escape で閉じる
+
+部品の select を全部済ませてから、選択肢が分かった状態で計画を立て直し、残りの欄を 7 で書く。
 
 ---
 
@@ -115,7 +150,9 @@ src/
     i18n.ts                     chrome.i18n の薄い包み
     notify.ts                   バッジとツールチップ
   presentation/
-    collect.ts                  DOM → FieldInfo[]
+    collect.ts                  DOM → FieldInfo[]。素の欄と ARIA の部品
+    page.ts                     ページを埋める手順（計画 → 部品の select → 残りの欄）
+    widget.ts                   ARIA の部品の操作。押す、select を開いて選ぶ
     write.ts                    値の書き込みとイベント発火
 data/
   addresses.src.json            手で管理する元リスト（zip / kind / zone / areaCode / note、離島は name / nameKana）65 件
@@ -127,6 +164,7 @@ docs/
 tests/
   domain/*.test.ts              domain の全関数
   fixtures/jp-form-test.html    手動確認用のフォーム（§6 の name 属性を順次足す）
+  fixtures/jp-form-widgets.html 部品ライブラリ風の欄（ARIA の部品、透明な input）。値は script の state が持つ
 public/
   manifest.json
   _locales/{en,ja}/messages.json
@@ -149,7 +187,7 @@ type FieldInfo = {
   label: string;            // for= / aria-labelledby / 包む label / 直前テキスト を連結
   placeholder: string;
   ariaLabel: string;
-  options: { value: string; text: string }[];  // select のみ
+  options: { value: string; text: string }[];  // select と radio。部品の select は開くまで空
   checked: boolean;         // radio / checkbox
   hasValue: boolean;        // 既に値があるか
   visible: boolean;
@@ -249,6 +287,7 @@ type Person = {
 - **fixtures**：`tests/fixtures/jp-form-test.html` を拡張して、§6 の name 属性を全部持たせる。手動で入力して「値を表示」で確認
 - **受け入れ**：fixtures の全欄が、セイカナ／メイカナが全角カタカナ、zip1/zip2 が 3+4、tel1/2/3 が分割、都道府県 select が選ばれ、生年月日が和暦で入り、郵便番号と都道府県と市区町村が一致し、住所フリガナ欄に町域までの読みと番地が入っていること
 - **補完との共存**：fixtures に yubinbango を組み込んだ版を 1 枚足し、郵便番号だけで住所が埋まったあとに番地が追記され、入力が二重にならないことを確認する
+- **部品**：`tests/fixtures/jp-form-widgets.html` は値を script の state に持ち、`change` を投げるだけでは変わらない。受け入れテスト（`tests/presentation/acceptance-widgets.test.ts`）は script を動かして埋め、state まで届いたことを見る。jsdom にはレイアウトも描画の遅れも無いので、仮想リストと開閉の間合いは `tests/presentation/widget.test.ts` の真似と、実物のライブラリ（`docs/forms-survey.md`）で確かめる
 
 ---
 

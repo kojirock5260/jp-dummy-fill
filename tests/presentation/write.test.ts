@@ -10,6 +10,7 @@ import {
   writeAddress,
   writeOne,
   writePlan,
+  writeSelects,
 } from "../../src/presentation/write";
 
 /** 待たずに進む。テストでは 300ms を待つ意味が無い。 */
@@ -147,17 +148,60 @@ describe("selectOption", () => {
 });
 
 describe("check", () => {
-  it("checks the box and fires change without clicking", () => {
+  it("clicks the box, so that the browser fires input and change", () => {
     document.body.innerHTML = '<input type="checkbox" name="c">';
     const el = input("c");
+    const seen: string[] = [];
+    for (const type of ["click", "input", "change", "blur"]) {
+      el.addEventListener(type, () => seen.push(type));
+    }
+    check(el);
+    expect(el.checked).toBe(true);
+    // React は checkbox / radio の変化を click でしか拾わない。
+    expect(seen).toEqual(["click", "input", "change", "blur"]);
+  });
+
+  it("leaves a box that is already on alone (a click would turn it off)", () => {
+    document.body.innerHTML = '<input type="checkbox" name="c" checked>';
+    const el = input("c");
     const onClick = vi.fn();
-    const onChange = vi.fn();
     el.addEventListener("click", onClick);
+    check(el);
+    expect(el.checked).toBe(true);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("clicks the input, not the label around it", () => {
+    document.body.innerHTML =
+      '<label><input type="checkbox" name="c"> <a href="#terms">規約</a>に同意する</label>';
+    const onLink = vi.fn();
+    (document.querySelector("a") as HTMLAnchorElement).addEventListener("click", onLink);
+    check(input("c"));
+    expect(input("c").checked).toBe(true);
+    expect(onLink).not.toHaveBeenCalled();
+  });
+
+  it("sets the value directly when the page cancels the click", () => {
+    document.body.innerHTML = '<input type="checkbox" name="c">';
+    const el = input("c");
+    el.addEventListener("click", (e) => e.preventDefault());
+    const onChange = vi.fn();
     el.addEventListener("change", onChange);
     check(el);
     expect(el.checked).toBe(true);
     expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("checks a radio and unchecks the others in its group", () => {
+    document.body.innerHTML =
+      '<input type="radio" name="g" value="a" checked><input type="radio" name="g" value="b">';
+    const [a, b] = [...document.querySelectorAll<HTMLInputElement>("input")];
+    const onChange = vi.fn();
+    b.addEventListener("change", onChange);
+    check(b);
+    expect(a.checked).toBe(false);
+    expect(b.checked).toBe(true);
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -398,5 +442,270 @@ describe("writeAddress", () => {
     );
     expect(input("fax").value).toBe("0980-12-3456");
     expect(input("tel").value).toBe("090-0000-0000");
+  });
+});
+
+/**
+ * ARIA の部品を、押すと切り替わるようにする。ページの JS の代わり。
+ *
+ * radio は押したものだけが ON、checkbox は押すたびに反転する。
+ */
+function wire(): void {
+  for (const el of document.querySelectorAll<HTMLElement>('[role="radio"]')) {
+    el.addEventListener("click", () => {
+      for (const other of el.parentElement?.querySelectorAll('[role="radio"]') ?? []) {
+        other.setAttribute("aria-checked", String(other === el));
+      }
+    });
+  }
+  for (const el of document.querySelectorAll<HTMLElement>('[role="checkbox"]')) {
+    el.addEventListener("click", () => {
+      el.setAttribute("aria-checked", String(el.getAttribute("aria-checked") !== "true"));
+    });
+  }
+}
+
+const RADIOS = `
+  <div role="radiogroup" aria-label="性別">
+    <div role="radio" aria-checked="false" data-value="male" id="m">男性</div>
+    <div role="radio" aria-checked="false" data-value="female" id="f">女性</div>
+  </div>`;
+
+const checked = (id: string): string | null =>
+  (document.getElementById(id) as HTMLElement).getAttribute("aria-checked");
+
+/**
+ * 欄の位置 → 値 の表から計画を作る。部品には name が無いことが多いので、位置で引く。
+ *
+ * @param collected 集めた欄
+ * @param values 位置ごとの値と欄種
+ * @returns 計画
+ */
+function planAt(
+  collected: ReturnType<typeof collect>,
+  values: Record<number, { kind: Plan["entries"][number]["kind"]; value: string | null }>,
+): Plan {
+  return {
+    person: {} as Plan["person"],
+    appendix: { endsWith: "霞が関", add: "1-2-3" },
+    entries: collected.map((c, i) => ({
+      index: c.info.index,
+      kind: values[i]?.kind ?? "skip",
+      value: values[i]?.value ?? null,
+    })),
+  };
+}
+
+describe("writePlan / role=radio and role=checkbox", () => {
+  it("presses the radio whose value is planned", async () => {
+    const c = mount(RADIOS);
+    wire();
+    expect(await writePlan(c, planAt(c, { 0: { kind: "gender", value: "female" } }), now)).toBe(1);
+    expect([checked("m"), checked("f")]).toEqual(["false", "true"]);
+  });
+
+  it("leaves a group that already has a choice", async () => {
+    const c = mount(
+      RADIOS.replace(
+        'aria-checked="false" data-value="male"',
+        'aria-checked="true" data-value="male"',
+      ),
+    );
+    wire();
+    expect(await writePlan(c, planAt(c, { 0: { kind: "gender", value: "female" } }), now)).toBe(0);
+    expect([checked("m"), checked("f")]).toEqual(["true", "false"]);
+  });
+
+  it("moves the choice when a person picks the field by hand", () => {
+    const c = mount(
+      RADIOS.replace(
+        'aria-checked="false" data-value="male"',
+        'aria-checked="true" data-value="male"',
+      ),
+    );
+    wire();
+    expect(writeOne(c[0], "female")).toBe(true);
+    expect([checked("m"), checked("f")]).toEqual(["false", "true"]);
+    expect(writeOne(c[0], "other")).toBe(false);
+  });
+
+  it("does not press a radio that is already on (some groups let a second press clear it)", () => {
+    const c = mount(
+      RADIOS.replace(
+        'aria-checked="false" data-value="male"',
+        'aria-checked="true" data-value="male"',
+      ),
+    );
+    const onClick = vi.fn();
+    (document.getElementById("m") as HTMLElement).addEventListener("click", onClick);
+    expect(writeOne(c[0], "male")).toBe(true);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("presses a checkbox that is off, and leaves one that is on", async () => {
+    const c = mount(`
+      <div role="checkbox" aria-checked="false" aria-label="利用規約に同意する" id="a"></div>
+      <div role="checkbox" aria-checked="true" aria-label="個人情報の取り扱いに同意する" id="b"></div>`);
+    wire();
+    const plan = planAt(c, {
+      0: { kind: "agree", value: "on" },
+      1: { kind: "agree", value: "on" },
+    });
+    expect(await writePlan(c, plan, now)).toBe(1);
+    expect([checked("a"), checked("b")]).toEqual(["true", "true"]);
+  });
+
+  it("sends the whole press, for the parts that listen to pointer or mouse events", async () => {
+    const c = mount(
+      '<button role="checkbox" aria-checked="false" aria-label="同意する" id="a"></button>',
+    );
+    const seen: string[] = [];
+    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+      (document.getElementById("a") as HTMLElement).addEventListener(type, () => seen.push(type));
+    }
+    await writePlan(c, planAt(c, { 0: { kind: "agree", value: "on" } }), now);
+    expect(seen).toEqual(["pointerdown", "mousedown", "pointerup", "mouseup", "click"]);
+  });
+});
+
+/**
+ * 押すと listbox を出し、選択肢を押すと値を持って閉じる、部品の select の真似。
+ *
+ * @param id 引き金の id
+ * @param items 選択肢。[value, 表示]
+ * @returns 今の値
+ */
+function wireSelect(id: string, items: [string, string][]): { value: string; opened: number } {
+  const state = { value: "", opened: 0 };
+  const trigger = document.getElementById(id) as HTMLElement;
+  trigger.addEventListener("click", () => {
+    state.opened += 1;
+    const list = document.createElement("ul");
+    list.setAttribute("role", "listbox");
+    list.id = `${id}-list`;
+    for (const [value, text] of items) {
+      const li = document.createElement("li");
+      li.setAttribute("role", "option");
+      li.setAttribute("aria-selected", String(state.value === value));
+      li.dataset.value = value;
+      li.textContent = text;
+      li.addEventListener("click", () => {
+        state.value = value;
+        list.remove();
+        trigger.setAttribute("aria-expanded", "false");
+      });
+      list.append(li);
+    }
+    document.body.append(list);
+    trigger.setAttribute("aria-controls", list.id);
+    trigger.setAttribute("aria-expanded", "true");
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      document.getElementById(`${id}-list`)?.remove();
+      trigger.setAttribute("aria-expanded", "false");
+    }
+  });
+  return state;
+}
+
+const SELECTS = `
+  <input name="email">
+  <button type="button" id="pref" aria-haspopup="listbox" aria-expanded="false" aria-label="都道府県">選択してください</button>
+  <button type="button" id="job" aria-haspopup="listbox" aria-expanded="false" aria-label="ご職業">選択してください</button>`;
+
+describe("writeSelects", () => {
+  it("opens the selects it is told to, and presses what the caller decides from the options", async () => {
+    const c = mount(SELECTS);
+    const pref = wireSelect("pref", [
+      ["13", "東京都"],
+      ["27", "大阪府"],
+    ]);
+    const job = wireSelect("job", [
+      ["a", "会社員"],
+      ["b", "学生"],
+    ]);
+    const asked: [number, string[], string | null][] = [];
+    const n = await writeSelects(
+      c,
+      [1, 2],
+      (index, options, current) => {
+        asked.push([index, options.map((o) => o.text), current]);
+        return options[1].value;
+      },
+      false,
+      now,
+    );
+    expect(n).toBe(2);
+    expect([pref.value, job.value]).toEqual(["27", "b"]);
+    expect(asked).toEqual([
+      [1, ["東京都", "大阪府"], null],
+      [2, ["会社員", "学生"], null],
+    ]);
+  });
+
+  it("opens nothing it was not told to", async () => {
+    const c = mount(SELECTS);
+    const pref = wireSelect("pref", [["13", "東京都"]]);
+    const job = wireSelect("job", [["a", "会社員"]]);
+    expect(await writeSelects(c, [2], (_i, options) => options[0].value, false, now)).toBe(1);
+    expect([pref.opened, job.opened]).toEqual([0, 1]);
+  });
+
+  it("ignores a position that is not a select drawn by a library", async () => {
+    const c = mount(SELECTS);
+    const resolve = vi.fn(() => "x");
+    expect(await writeSelects(c, [0], resolve, false, now)).toBe(0);
+    expect(resolve).not.toHaveBeenCalled();
+    expect(input("email").value).toBe("");
+  });
+
+  it("does not count a select where nothing was chosen", async () => {
+    const c = mount(SELECTS);
+    const pref = wireSelect("pref", [["13", "東京都"]]);
+    expect(await writeSelects(c, [1], () => null, false, now)).toBe(0);
+    expect(pref.value).toBe("");
+    expect(document.querySelector('[role="listbox"]')).toBeNull();
+  });
+
+  it("picks again over a choice only when told to overwrite", async () => {
+    const c = mount(SELECTS);
+    const pref = wireSelect("pref", [
+      ["13", "東京都"],
+      ["47", "沖縄県"],
+    ]);
+    pref.value = "13";
+    const to47 = (_i: number, _o: unknown, current: string | null) =>
+      current === "13" ? "47" : null;
+    expect(await writeSelects(c, [1], to47, false, now)).toBe(0);
+    expect(pref.value).toBe("13");
+    expect(await writeSelects(c, [1], to47, true, now)).toBe(1);
+    expect(pref.value).toBe("47");
+  });
+});
+
+describe("writePlan / selects drawn by a library", () => {
+  it("leaves them to writeSelects: there is nowhere to put a value", async () => {
+    const c = mount(SELECTS);
+    const pref = wireSelect("pref", [["13", "東京都"]]);
+    const plan = planAt(c, {
+      0: { kind: "email", value: "a@example.com" },
+      1: { kind: "prefecture", value: "13" },
+    });
+    expect(await writePlan(c, plan, now)).toBe(1);
+    expect(pref.opened).toBe(0);
+    expect(writeOne(c[1], "13")).toBe(false);
+  });
+
+  it("does not append a block number to one", async () => {
+    const c = mount(
+      '<input name="zip"><button type="button" id="town" aria-haspopup="listbox" aria-expanded="false" aria-label="町域">霞が関</button>',
+    );
+    const plan = planAt(c, {
+      0: { kind: "postal", value: "1000013" },
+      1: { kind: "town", value: null },
+    });
+    await writePlan(c, plan, now);
+    expect((document.getElementById("town") as HTMLElement).textContent).toBe("霞が関");
   });
 });

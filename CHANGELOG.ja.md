@@ -2,6 +2,28 @@
 
 [English](CHANGELOG.md)
 
+## 1.1.0 — 未リリース
+
+### 追加
+
+- 部品ライブラリの select に入れる。`div` / `button` / readonly の `input` で描かれたドロップダウンを
+  開き、選択肢を読んで、選ぶ。MUI、Vuetify、Radix、Headless UI、Element Plus、Ant Design の実物で確認。
+  見えている行しか持たない長いリスト（仮想リスト）は、スクロールして全部読む。
+  「この欄にデータを埋める」と「住所を遠隔地・離島に替える…」でも選び直す
+- `role=radio` / `role=checkbox` の要素（Google フォーム、Radix、Headless UI の作り）を押して入れる
+- 試験用フォーム `tests/fixtures/jp-form-widgets.html`。部品ライブラリと同じ DOM と動きを、依存なしで真似る
+
+### 修正
+
+- React のフォームで radio と checkbox が入っていなかった。React は `click` でしか変化を拾わず、
+  値を書いて `change` を投げても state に届かない。input を `click()` する方式に変えた
+- MUI、Vuetify、Ant Design、Element Plus の radio と checkbox を飛ばしていた。素の input を透明にして
+  絵を別に描く作りを、隠し欄（honeypot）と見ていた。label が見えていれば見える欄として扱う
+- Vuetify の select に「テスト入力」と文字を書いていた
+- 部品ライブラリが振る id で判定が狂っていた。`input-v-1` の 1 を分割番号と読んで氏名の欄に姓だけを
+  入れる、React の `useId`（`_r_m_`）の `m` を「月」と読む。部品ライブラリでなくても、意味の無い語に
+  番号が付いた id（`name="tel" id="field_1"`）は同じで、電話番号の欄に `090` だけが入っていた
+
 ## 1.0.0 — 2026-09-17
 
 ### 追加

@@ -165,9 +165,14 @@ Chrome 自動入力のヒューリスティックに合わせる。上にある�
 ### 2.9 触らない欄
 
 - `type` が `hidden` `submit` `button` `reset` `image` `file` `range` `color`
-- `disabled` `readonly`
+- `disabled` `readonly`。ただし readonly でも、ドロップダウンの引き金（`role=combobox` /
+  `aria-haspopup=listbox`）は select として扱う。部品は `aria-disabled="true"` と `data-disabled` も見る
 - name/id に `csrf` `token` `_token` `authenticity_token` `captcha` `recaptcha` `honeypot` `nonce`
-- 画面外・`display:none` の欄（presentation 層で除外。honeypot 対策）
+- 画面外・`display:none` の欄（presentation 層で除外。honeypot 対策）。radio と checkbox は、
+  input が透明でも label が見えていれば見える欄（部品ライブラリは input を隠して絵を別に描く）。
+  テキスト欄には広げない。透明なテキスト欄は honeypot
+- 部品ライブラリが振る id は読まない。React の `useId`（`:r1:` `«r1»` `_r_1_`）は取り除き、
+  連番（`input-v-1` `mui-2`）の番号は分割番号にしない。id が欄を表す語を持つときだけ番号を読む
 - 既に値が入っている欄（既定。オプションで上書き可）
 
 ### 2.10 決済（クレジットカード）

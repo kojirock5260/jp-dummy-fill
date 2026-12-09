@@ -1442,6 +1442,13 @@ function overlay(kind: FieldKind, f: Features, part: number | null): FieldKind {
 }
 
 /**
+ * React の `useId` が作る id。`:r1:`（18）、`«r1»`（19.1）、`_r_1_`（19.2）。サーバーで
+ * 描いたものは `R`。Radix（`radix-_r_3_`）や Headless UI（`headlessui-control-_r_e_`）は
+ * これに接頭辞を付ける。
+ */
+const GENERATED_ID = /:[rR][0-9a-zA-Z]+:|«[rR][0-9a-zA-Z]+»|_[rR]_[0-9a-zA-Z]+_/g;
+
+/**
  * 1 つの欄について集めた材料。form 全体を見る判定（{@link classify}）が使う。
  */
 export type Analysis = {
@@ -1474,15 +1481,21 @@ export function analyze(field: FieldInfo): Analysis {
   // name と id は別々に分ける。繋げてから分けると、id の末尾の数字だけが
   // 分割番号になり、`name="zip1" id="field"` の 1 が消える。
   const byName = tokenize(field.name);
-  const byId = tokenize(field.id);
+  // 部品ライブラリが振る id は欄の意味と関係が無い。React の `useId`（`_r_m_`）は 1 文字の
+  // 語になり、`m` が月、`d` が日として読まれてしまうので、先に除く。
+  const id = field.id.replace(GENERATED_ID, " ");
+  const byId = tokenize(id);
+  // id の番号は、id が何かの語を持っているときだけ分割番号として読む。連番の id
+  // （Vuetify の `input-v-1`）を読むと、`name="name" id="input-v-1"` が「名前の 1 つ目」＝姓になる。
+  const idIdx = featuresOfWords(byId.words).size > 0 ? byId.idx : null;
   const tokens: Tokens = {
     words: [...byName.words, ...byId.words],
-    idx: byName.idx ?? byId.idx,
+    idx: byName.idx ?? idIdx,
   };
   const fromTokens = featuresOfWords(tokens.words);
   // name が日本語のフォーム（`name="お名前"`）は、name を label と同じ表で読む。
-  if (/[^\x20-\x7e]/.test(`${field.name}${field.id}`)) {
-    for (const f of featuresOfLabel(`${field.name} ${field.id}`)) {
+  if (/[^\x20-\x7e]/.test(`${field.name}${id}`)) {
+    for (const f of featuresOfLabel(`${field.name} ${id}`)) {
       fromTokens.add(f);
     }
   }

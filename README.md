@@ -40,7 +40,8 @@ npm run data        # rebuild data/addresses.json from Japan Post data
 2. Turn on "Developer mode"
 3. "Load unpacked" → `dist/`
 
-Try it on `tests/fixtures/jp-form-test.html`.
+Try it on `tests/fixtures/jp-form-test.html`, and on `tests/fixtures/jp-form-widgets.html` for
+component-library controls.
 
 ## Usage
 
@@ -103,7 +104,10 @@ tests/fixtures/  test forms and the field structure of 8 real sites
 
 - English forms are out of scope
 - Coexists with postal-code autocompletion (yubinbango, ajaxzip3): the postal code goes first, and fields the page fills are left alone
-- Cross-origin iframes, `readonly`-input dropdowns and `div[role=radio]` cannot be filled
+- Controls drawn by component libraries are filled too: selects built from a `div`, a `button` or a
+  read-only `input` (checked against MUI, Vuetify, Radix, Headless UI, Element Plus and Ant Design),
+  `role=radio` / `role=checkbox` elements, and React-controlled radios and checkboxes
+- Cross-origin iframes, the Google Forms dropdown and type-to-search comboboxes cannot be filled
 - The Web Store, `chrome://` and `file://` without file access are refused; the icon shows `!`
 - `Cmd+Shift+F` is avoided because it is Fake Filler's default
 - The Edge build (`npm run pack`) defaults to `Alt+Shift+Y / U / K`, because Edge itself uses all three `Ctrl+Shift` keys

@@ -41,7 +41,7 @@ npm run data        # 日本郵便のデータから data/addresses.json を作�
 2. 右上「デベロッパーモード」を ON
 3. 「パッケージ化されていない拡張機能を読み込む」→ `dist/`
 
-`tests/fixtures/jp-form-test.html` で試せる。
+`tests/fixtures/jp-form-test.html` で試せる。部品ライブラリ風の欄は `tests/fixtures/jp-form-widgets.html`。
 
 ## 使い方
 
@@ -104,7 +104,10 @@ tests/fixtures/  試験用フォームと、実サイト 8 件の欄構造
 
 - 英語のフォームは対象外
 - 郵便番号→住所補完（yubinbango、ajaxzip3）とは共存する。郵便番号を先に書き、補完が埋めた欄は触らない
-- 別ドメインの iframe、readonly input のドロップダウン、`div[role=radio]` には入れられない
+- 部品ライブラリが描く欄にも入れる。`div` / `button` / readonly の `input` で作られた select
+  （MUI、Vuetify、Radix、Headless UI、Element Plus、Ant Design で確認）、`role=radio` / `role=checkbox` の要素、
+  React が制御する radio と checkbox
+- 別ドメインの iframe、Google フォームのプルダウン、文字を打って絞り込む combobox には入れられない
 - ウェブストア、`chrome://`、権限 OFF の `file://` では動かない。アイコンに `!` が出る
 - `Cmd+Shift+F` を使わないのは Fake Filler の既定と重なるため
 - Edge 版（`npm run pack` で作る zip）の既定は `Alt+Shift+Y / U / K`。`Ctrl+Shift` の 3 つは Edge 本体が使っている
