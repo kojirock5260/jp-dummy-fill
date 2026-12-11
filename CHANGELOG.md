@@ -2,7 +2,7 @@
 
 [日本語](CHANGELOG.ja.md)
 
-## 1.2.0 — Unreleased
+## 1.2.0 — 2026-12-12
 
 ### Added
 
