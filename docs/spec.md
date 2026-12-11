@@ -271,7 +271,8 @@ type Person = {
 | placeHome | Back to the person's own address | 元の住所に戻す |
 | placeGroupRegion | Regions with their own shipping rate | 配送料の区分が別の地域 |
 | placeGroupIsland | Outlying islands | 離島 |
-| placePlaceholder | Type a place name | 地名で絞り込み（さど、おきなわ…） |
+| placePlaceholder | Type a place name (sado, okinawa…) | 地名で絞り込み（さど、おきなわ…） |
+| placeLabel | `$READING$ · $LABEL$`（Sadogashima · 佐渡島（新潟県佐渡市）） | `$LABEL$`（佐渡島（新潟県佐渡市）） |
 | cmdFill | Fill this page | このページに入力 |
 | cmdPick | Fill the focused field with… (opens the palette) | フォーカスのある欄に入れる…（パレットを開く） |
 | cmdPlace | Change the address to remote / island… | 住所を遠隔地・離島に替える… |
@@ -338,6 +339,12 @@ type Person = {
 18 島を並べる。「同じ県の遠隔地」はどの業者にも区分が無いので、データごと外した
 （146 件 → 65 件）。飛島（山形県酒田市）は市の一部だけが離島で、市区町村名では判定できない
 例として入れてある。
+
+**絞り込みは読みでも英字でもできる**（1.2.0）。行は表示名のほかに、通称・都道府県・市区町村・
+町名の読み（カナ）と、その英字を持つ。英字は 2 通りで、読みを 1 文字ずつ写したもの（`hokkaidou`、
+ローマ字入力の癖）と、長音を畳んだもの（`hokkaido`、英字の綴り）。日本語入力を使わない人は
+`sado` と打つ。表示名は日本語のまま訳さないが、英語の UI では通称の読みを添える
+（`Sadogashima · 佐渡島（新潟県佐渡市）`）。添えるかどうかは対訳（`placeLabel`）が決める。
 
 離島は都道府県の select を離島の県に書き換えるので、「元の住所に戻す」で select を読むと
 離島の県の中心になってしまう。中心から離れる最初の一歩で起点の都道府県を控え

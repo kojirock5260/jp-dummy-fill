@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { PLACE_GROUPS } from "../../src/domain/places";
 import {
   closePalette,
   isPaletteOpen,
@@ -28,14 +29,15 @@ const GROUPS: PaletteGroup[] = [
  * パレットを開いて、中の部品を返す。
  *
  * @param onPick 選ばれたときに呼ぶ
+ * @param groups 並べる行
  * @returns 入力欄と行
  */
-function open(onPick: (id: string) => void = () => {}) {
+function open(onPick: (id: string) => void = () => {}, groups: readonly PaletteGroup[] = GROUPS) {
   document.body.innerHTML = '<input name="target">';
   const anchor = document.querySelector("input") as HTMLInputElement;
   openPalette({
     anchor,
-    groups: GROUPS,
+    groups,
     placeholder: "何を入れる？",
     guess: "自動の判定: 短いテキスト",
     onPick,
@@ -250,5 +252,67 @@ describe("openPalette / recall a person by number", () => {
     const p = openWithRecall(() => {});
     p.type("1");
     expect(p.rows()).toEqual(["recall"]);
+  });
+});
+
+describe("openPalette / places typed in Latin letters", () => {
+  /** content.ts が場所のパレットに渡すのと同じ並び。 */
+  const PLACES: PaletteGroup[] = PLACE_GROUPS.map((g) => ({
+    title: g.id,
+    items: g.items.map((p) => ({ id: p.zip, label: p.label, aliases: p.aliases })),
+  }));
+  const SADO = "952-1209";
+  const KYUSHU = "812-0045";
+  const HOKKAIDO = PLACE_GROUPS[0].items[0].zip;
+
+  it("finds an island by its name without Japanese input", () => {
+    const p = open(() => {}, PLACES);
+    p.type("sado");
+    expect(p.rows()).toEqual([SADO]);
+    p.type("Sado");
+    expect(p.rows()).toEqual([SADO]);
+    p.type("ｓａｄｏ");
+    expect(p.rows()).toEqual([SADO]);
+  });
+
+  it("finds a place whether the long vowel is spelled out or not", () => {
+    const p = open(() => {}, PLACES);
+    p.type("kyushu");
+    expect(p.rows()).toEqual([KYUSHU]);
+    p.type("kyuushuu");
+    expect(p.rows()).toEqual([KYUSHU]);
+    p.type("hokkaido");
+    expect(p.rows()).toContain(HOKKAIDO);
+    p.type("hokkaidou");
+    expect(p.rows()).toContain(HOKKAIDO);
+  });
+
+  it("finds every island of a prefecture by the prefecture's name", () => {
+    const p = open(() => {}, PLACES);
+    p.type("okinawa");
+    const labels = p.rows().map((zip) => PLACES.flatMap((g) => g.items).find((i) => i.id === zip));
+    expect(labels.map((i) => i?.label)).toEqual([
+      "沖縄本島（沖縄県那覇市）",
+      "宮古島（沖縄県宮古島市）",
+      "石垣島（沖縄県石垣市）",
+      "与那国島（沖縄県八重山郡与那国町）",
+      "南大東島（沖縄県島尻郡南大東村）",
+    ]);
+  });
+
+  it("ignores the space in a two-word name", () => {
+    const p = open(() => {}, PLACES);
+    p.type("izu oshima");
+    expect(p.rows()).toHaveLength(1);
+    p.type("amami oshima");
+    expect(p.rows()).toHaveLength(1);
+  });
+
+  it("still finds the same rows by kana", () => {
+    const p = open(() => {}, PLACES);
+    p.type("さど");
+    expect(p.rows()).toEqual([SADO]);
+    p.type("きゅうしゅう");
+    expect(p.rows()).toEqual([KYUSHU]);
   });
 });

@@ -57,7 +57,8 @@ component-library controls.
 | Change the address to remote / island… | Pick a place and only the address fields are rewritten. For shipping tests |
 | Fill this field with… | Overwrites the right-clicked field with the kind you pick. The fix for a field the rules missed |
 
-Palettes filter as you type: 「さど」 → 佐渡島, 「しく」 → 市区町村.
+Palettes filter as you type: 「さど」 → 佐渡島, 「しく」 → 市区町村. Places can be typed in Latin letters too
+(`sado`, `okinawa`, `kyushu`), and each row shows its reading: `Sadogashima · 佐渡島（新潟県佐渡市）`.
 
 ![The place palette](docs/images/palette-place.png)
 

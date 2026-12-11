@@ -70,6 +70,15 @@ describe("locales", () => {
   });
 });
 
+describe("the rows of the place palette", () => {
+  it("shows the Japanese name alone in Japanese, and adds the reading in English", () => {
+    // 日本語の表示は変えない。英語では、日本語を読まない人のために読みを添える。
+    expect(ja.placeLabel.message).toBe("$LABEL$");
+    expect(en.placeLabel.message).toContain("$LABEL$");
+    expect(en.placeLabel.message).toContain("$READING$");
+  });
+});
+
 describe("keys used in src", () => {
   const used = new Set<string>();
   for (const text of Object.values(rawSources)) {

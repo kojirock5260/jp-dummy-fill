@@ -331,6 +331,21 @@ export function toRomaji(hiragana: string): string {
 }
 
 /**
+ * ローマ字の長音を畳む。`hokkaidou` → `hokkaido`、`kyuushuu` → `kyushu`、`ooshima` → `oshima`。
+ *
+ * {@link toRomaji} は読みを 1 文字ずつ写すので、長音が `ou` `oo` `uu` になる。地名を英字で
+ * 書くときは伸ばさないのが普通（Hokkaido、Kyushu、Tokyo）で、打つ人もそう打つ。
+ *
+ * `ei` と `ii` は畳まない。英字でもそのまま書く（Niigata、Meiji）。
+ *
+ * @param romaji 小文字のローマ字
+ * @returns 長音を 1 文字にしたローマ字
+ */
+export function foldLongVowels(romaji: string): string {
+  return romaji.replace(/ou|oo/g, "o").replace(/uu/g, "u");
+}
+
+/**
  * 位置 `i` から読めるローマ字。2 文字の拗音を先に試す。
  *
  * @param s ひらがなの文字列

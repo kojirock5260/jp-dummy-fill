@@ -322,7 +322,12 @@ function choosePlace(): Reply {
       },
       ...PLACE_GROUPS.map((g) => ({
         title: message(g.id === "region" ? "placeGroupRegion" : "placeGroupIsland"),
-        items: g.items.map((p) => ({ id: p.zip, label: p.label, aliases: p.aliases })),
+        // 表示名は日本語のまま。英語の UI では、読みを英字で添える（対訳の側で決める）。
+        items: g.items.map((p) => ({
+          id: p.zip,
+          label: message("placeLabel", p.label, p.reading),
+          aliases: p.aliases,
+        })),
       })),
     ],
     placeholder: message("placePlaceholder"),

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  foldLongVowels,
   hiraToKata,
   kataToHira,
   toFullWidthDigits,
@@ -126,5 +127,23 @@ describe("toRomaji", () => {
     for (const [, kana] of FAMILY) {
       expect(toRomaji(kana), kana).toMatch(/^[a-z]+$/);
     }
+  });
+});
+
+describe("foldLongVowels", () => {
+  it("writes a long o or u once, the way place names are spelled in Latin letters", () => {
+    expect(foldLongVowels("hokkaidou")).toBe("hokkaido");
+    expect(foldLongVowels("kyuushuu")).toBe("kyushu");
+    expect(foldLongVowels("toukyouto")).toBe("tokyoto");
+    expect(foldLongVowels("ooshima")).toBe("oshima");
+  });
+
+  it("leaves ei and ii alone", () => {
+    expect(foldLongVowels("niigata")).toBe("niigata");
+    expect(foldLongVowels("meiji")).toBe("meiji");
+  });
+
+  it("leaves a word with no long vowel as it is", () => {
+    expect(foldLongVowels("sadogashima")).toBe("sadogashima");
   });
 });

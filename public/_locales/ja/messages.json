@@ -229,6 +229,20 @@
     "message": "地名で絞り込み（さど、おきなわ…）",
     "description": "Place palette: placeholder of the filter box"
   },
+  "placeLabel": {
+    "message": "$LABEL$",
+    "description": "Place palette: one row. LABEL is the Japanese name, which is what gets filled in. READING is its reading in Latin letters, for people who do not read Japanese.",
+    "placeholders": {
+      "label": {
+        "content": "$1",
+        "example": "佐渡島（新潟県佐渡市）"
+      },
+      "reading": {
+        "content": "$2",
+        "example": "Sadogashima"
+      }
+    }
+  },
   "cmdPlace": {
     "message": "住所を遠隔地・離島に替える…",
     "description": "Shortcut description shown in chrome://extensions/shortcuts"

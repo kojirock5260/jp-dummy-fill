@@ -2,6 +2,16 @@
 
 [日本語](CHANGELOG.ja.md)
 
+## 1.2.0 — Unreleased
+
+### Added
+
+- The "Change the address to remote / island…" palette can be filtered in Latin letters: `sado` → 佐渡島,
+  `okinawa` → the five places in Okinawa. Long vowels may be spelled out or not (`kyushu` / `kyuushuu`,
+  `hokkaido` / `hokkaidou`). Until now a place could only be found by typing Japanese
+- In the English UI each row shows its reading in Latin letters (`Sadogashima · 佐渡島（新潟県佐渡市）`).
+  The Japanese UI is unchanged
+
 ## 1.1.0 — 2026-12-11
 
 ### Added

@@ -226,8 +226,22 @@
     "description": "Place palette heading: outlying islands"
   },
   "placePlaceholder": {
-    "message": "Type a place name",
+    "message": "Type a place name (sado, okinawa…)",
     "description": "Place palette: placeholder of the filter box"
+  },
+  "placeLabel": {
+    "message": "$READING$ · $LABEL$",
+    "description": "Place palette: one row. LABEL is the Japanese name, which is what gets filled in. READING is its reading in Latin letters, for people who do not read Japanese.",
+    "placeholders": {
+      "label": {
+        "content": "$1",
+        "example": "佐渡島（新潟県佐渡市）"
+      },
+      "reading": {
+        "content": "$2",
+        "example": "Sadogashima"
+      }
+    }
   },
   "cmdPlace": {
     "message": "Change the address to remote / island…",
